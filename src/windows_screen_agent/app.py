@@ -10,6 +10,7 @@ from windows_screen_agent.answer_mode import run_answer_once
 from windows_screen_agent.autostart import install_autostart, start_tray_background, uninstall_autostart
 from windows_screen_agent.config import Config, load_config
 from windows_screen_agent.doctor import collect_diagnostics, format_diagnostics
+from windows_screen_agent.interrupt import PlannerStopped
 from windows_screen_agent.logs import runtime_paths, write_status
 from windows_screen_agent.planners import build_planner
 from windows_screen_agent.runner import Runner
@@ -304,12 +305,16 @@ def main(argv: list[str] | None = None) -> int:
     if args.command == "run-once":
         cfg = replace(cfg, max_steps=1)
     if args.command == "answer-once":
-        result = run_answer_once(
-            config=cfg,
-            screen=screen,
-            planner=planner,
-            note=args.note,
-        )
+        try:
+            result = run_answer_once(
+                config=cfg,
+                screen=screen,
+                planner=planner,
+                note=args.note,
+            )
+        except PlannerStopped:
+            print("answer stopped")
+            return 0
         print(f"answer ready: {result.text}")
         return 0
 

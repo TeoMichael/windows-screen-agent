@@ -6,6 +6,7 @@ from urllib.request import Request, urlopen
 from windows_screen_agent.actions import Action, parse_action_plan
 from windows_screen_agent.answer_mode import AnswerResult, parse_answer_result
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import call_interruptibly, stop_file_requested
 from windows_screen_agent.prompt import (
     ACTION_PLAN_JSON_SCHEMA,
     ANSWER_JSON_SCHEMA,
@@ -73,13 +74,7 @@ class OllamaPlanner:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with self.opener(request, timeout=_request_timeout(self.config)) as response:
-                response_payload = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, OSError, TimeoutError) as exc:
-            raise _ollama_request_error(self.config, exc) from exc
-        except json.JSONDecodeError as exc:
-            raise RuntimeError("ollama returned invalid JSON") from exc
+        response_payload = self._post(request)
 
         content = response_payload.get("message", {}).get("content")
         if not isinstance(content, str) or not content.strip():
@@ -119,18 +114,27 @@ class OllamaPlanner:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with self.opener(request, timeout=_request_timeout(self.config)) as response:
-                response_payload = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, OSError, TimeoutError) as exc:
-            raise _ollama_request_error(self.config, exc) from exc
-        except json.JSONDecodeError as exc:
-            raise RuntimeError("ollama returned invalid JSON") from exc
+        response_payload = self._post(request)
 
         content = response_payload.get("message", {}).get("content")
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError("ollama response did not contain message.content")
         return parse_answer_result(content)
+
+    def _post(self, request: Request) -> dict:
+        def send() -> dict:
+            with self.opener(request, timeout=_request_timeout(self.config)) as response:
+                return json.loads(response.read().decode("utf-8"))
+
+        try:
+            return call_interruptibly(
+                send,
+                should_stop=stop_file_requested(self.config.runtime_dir),
+            )
+        except (HTTPError, URLError, OSError, TimeoutError) as exc:
+            raise _ollama_request_error(self.config, exc) from exc
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("ollama returned invalid JSON") from exc
 
 
 def _request_timeout(config: Config) -> float:

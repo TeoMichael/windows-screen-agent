@@ -10,6 +10,7 @@ from windows_screen_agent.actions import (
     validate_action,
 )
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import PlannerStopped
 from windows_screen_agent.logs import append_jsonl, runtime_paths, write_status
 from windows_screen_agent.routing import choose_planning_profile
 
@@ -50,12 +51,19 @@ class Runner:
             snapshot = self.screen.capture()
             profile = choose_planning_profile(self.config, note=note, history=history)
             write_status(self.paths, f"step {step}: plan ({profile})")
-            planned = self.planner.plan(
-                screen=snapshot,
-                note=note,
-                history=history,
-                profile=profile,
-            )
+            try:
+                planned = self.planner.plan(
+                    screen=snapshot,
+                    note=note,
+                    history=history,
+                    profile=profile,
+                )
+            except PlannerStopped:
+                write_status(self.paths, "stopped")
+                return RunResult(reason="stopped", steps=actions_completed)
+            if self.stop_requested():
+                write_status(self.paths, "stopped")
+                return RunResult(reason="stopped", steps=actions_completed)
 
             try:
                 planned_actions = _coerce_action_plan(planned)

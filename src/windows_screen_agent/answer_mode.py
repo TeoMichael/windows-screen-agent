@@ -7,6 +7,7 @@ from typing import Any
 import pyperclip
 
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import PlannerStopped
 from windows_screen_agent.logs import runtime_paths, write_status
 from windows_screen_agent.routing import choose_planning_profile
 
@@ -81,7 +82,11 @@ def run_answer_once(
     snapshot = screen.capture()
     profile = choose_planning_profile(config, note=note, history=[])
     write_status(paths, f"answer: plan ({profile})")
-    result = planner.answer(screen=snapshot, note=note, history=[], profile=profile)
+    try:
+        result = planner.answer(screen=snapshot, note=note, history=[], profile=profile)
+    except PlannerStopped:
+        write_status(paths, "stopped")
+        raise
     text = format_answer_text(result)
     clipboard_writer(text)
     paths.base_dir.joinpath("answer.txt").write_text(text, encoding="utf-8")

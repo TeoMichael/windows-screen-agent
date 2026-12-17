@@ -1,3 +1,4 @@
+import functools
 import json
 import subprocess
 from typing import Any
@@ -5,6 +6,11 @@ from typing import Any
 from windows_screen_agent.actions import Action, parse_action_plan
 from windows_screen_agent.answer_mode import AnswerResult, parse_answer_result
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import (
+    planner_call_timeout,
+    run_subprocess_interruptibly,
+    stop_file_requested,
+)
 from windows_screen_agent.prompt import (
     ACTION_PLAN_JSON_SCHEMA,
     ANSWER_JSON_SCHEMA,
@@ -99,8 +105,19 @@ def _hidden_subprocess_kwargs() -> dict[str, Any]:
 
 
 class CodexPlanner:
-    def __init__(self, config: Config, command_runner: Any = subprocess.run):
+    def __init__(
+        self,
+        config: Config,
+        command_runner: Any | None = None,
+        popen: Any = subprocess.Popen,
+    ):
         self.config = config
+        if command_runner is None:
+            command_runner = functools.partial(
+                run_subprocess_interruptibly,
+                should_stop=stop_file_requested(config.runtime_dir),
+                popen=popen,
+            )
         self.command_runner = command_runner
 
     def plan(
@@ -112,39 +129,8 @@ class CodexPlanner:
         profile: str = "careful",
     ) -> tuple[Action, ...]:
         prompt = _build_codex_prompt(screen, note, history, profile)
-        self.config.runtime_dir.mkdir(parents=True, exist_ok=True)
-        schema_path = self.config.runtime_dir / "action-schema.json"
-        schema_path.write_text(json.dumps(ACTION_PLAN_JSON_SCHEMA, ensure_ascii=False), encoding="utf-8")
-        argv = [
-            self.config.codex_bin,
-            "exec",
-            "--skip-git-repo-check",
-            "--sandbox",
-            "read-only",
-        ]
-        model = codex_model_for_profile(self.config, profile)
-        if model:
-            argv.extend(["--model", model])
-        argv.extend(
-            [
-                "--image",
-                str(screen.path),
-                "--output-schema",
-                str(schema_path),
-                prompt,
-            ]
-        )
-        result = self.command_runner(
-            argv,
-            capture_output=True,
-            text=True,
-            timeout=max(30, int(self.config.max_runtime_seconds)),
-            check=False,
-            **_hidden_subprocess_kwargs(),
-        )
-        if result.returncode != 0:
-            raise RuntimeError(f"codex exec failed: {result.stderr.strip()}")
-        return parse_action_plan(extract_json_object(result.stdout))
+        output = self._run_codex(screen, prompt, profile, "action-schema.json", ACTION_PLAN_JSON_SCHEMA)
+        return parse_action_plan(extract_json_object(output))
 
     def answer(
         self,
@@ -155,9 +141,20 @@ class CodexPlanner:
         profile: str = "careful",
     ) -> AnswerResult:
         prompt = _build_codex_answer_prompt(screen, note, profile)
+        output = self._run_codex(screen, prompt, profile, "answer-schema.json", ANSWER_JSON_SCHEMA)
+        return parse_answer_result(extract_json_object(output))
+
+    def _run_codex(
+        self,
+        screen: ScreenSnapshot,
+        prompt: str,
+        profile: str,
+        schema_name: str,
+        schema: dict,
+    ) -> str:
         self.config.runtime_dir.mkdir(parents=True, exist_ok=True)
-        schema_path = self.config.runtime_dir / "answer-schema.json"
-        schema_path.write_text(json.dumps(ANSWER_JSON_SCHEMA, ensure_ascii=False), encoding="utf-8")
+        schema_path = self.config.runtime_dir / schema_name
+        schema_path.write_text(json.dumps(schema, ensure_ascii=False), encoding="utf-8")
         argv = [
             self.config.codex_bin,
             "exec",
@@ -181,10 +178,10 @@ class CodexPlanner:
             argv,
             capture_output=True,
             text=True,
-            timeout=max(30, int(self.config.max_runtime_seconds)),
+            timeout=planner_call_timeout(self.config.max_runtime_seconds),
             check=False,
             **_hidden_subprocess_kwargs(),
         )
         if result.returncode != 0:
             raise RuntimeError(f"codex exec failed: {result.stderr.strip()}")
-        return parse_answer_result(extract_json_object(result.stdout))
+        return result.stdout

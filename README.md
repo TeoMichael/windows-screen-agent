@@ -165,7 +165,7 @@ Planner backends may return up to 3 safe actions from one screenshot. This speed
 
 ## Safety Controls
 
-- Stop file and emergency stop hotkey.
+- Stop file and emergency stop hotkey. A stop also interrupts a planner call that is still waiting for the model (Codex is killed; OpenAI/Ollama requests are abandoned), and each planner call is capped at 120 seconds.
 - Coordinate bounds checks.
 - Action allowlist.
 - Maximum step and runtime limits.
