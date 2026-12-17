@@ -159,7 +159,7 @@ $env:WSA_MAX_RUNTIME_SECONDS = "900"
 windows-screen-agent tray
 ```
 
-Scroll actions use full-page `PageDown`/`PageUp` movement instead of tiny mouse-wheel steps. Repeated scroll actions are amplified to move farther before the next screenshot.
+Scroll actions turn the mouse wheel about one page at a time, at the screen centre or at the point the planner names. They do not use `PageDown`/`PageUp`, which would change a focused dropdown, text box or slider instead of scrolling the page. Repeated scroll actions are amplified to move farther before the next screenshot.
 
 Planner backends may return up to 3 safe actions from one screenshot. This speeds up simple multiple-choice practice pages by allowing visible answer clicks, or answer-plus-next clicks, to run without another planner round.
 

@@ -1,6 +1,7 @@
 import pytest
 
 from windows_screen_agent.actions import (
+    PAGE_WHEEL_CLICKS,
     Action,
     ActionExecutor,
     ActionValidationError,
@@ -85,40 +86,70 @@ def test_executor_dispatches_click_to_backend():
     assert calls == [("click", 5, 6, "left")]
 
 
-def test_executor_expands_tiny_scroll_steps():
-    calls = []
-    backend = type(
-        "Backend",
-        (),
-        {
-            "click": lambda self, x, y, button: calls.append(("click", x, y, button)),
-            "write": lambda self, text, interval: calls.append(("write", text, interval)),
-            "scroll": lambda self, amount: calls.append(("scroll", amount)),
-            "hotkey": lambda self, *keys: calls.append(("hotkey", keys)),
-        },
-    )()
+class WheelBackend:
+    def __init__(self, width=200, height=100):
+        self.calls = []
+        self.width = width
+        self.height = height
+
+    def size(self):
+        return (self.width, self.height)
+
+    def scroll(self, clicks, x=None, y=None):
+        self.calls.append(("scroll", clicks, x, y))
+
+    def press(self, key):
+        self.calls.append(("press", key))
+
+    def hotkey(self, *keys):
+        self.calls.append(("hotkey", keys))
+
+
+def test_scroll_uses_mouse_wheel_at_screen_center_not_page_down():
+    backend = WheelBackend(width=200, height=100)
 
     ActionExecutor(backend=backend).execute(Action(action="scroll", amount=-5))
 
-    assert calls == [("hotkey", ("pagedown",))]
+    assert backend.calls == [("scroll", -PAGE_WHEEL_CLICKS, 100, 50)]
 
 
-def test_executor_repeats_page_down_for_larger_scroll():
-    calls = []
-    backend = type(
-        "Backend",
-        (),
-        {
-            "click": lambda self, x, y, button: calls.append(("click", x, y, button)),
-            "write": lambda self, text, interval: calls.append(("write", text, interval)),
-            "scroll": lambda self, amount: calls.append(("scroll", amount)),
-            "hotkey": lambda self, *keys: calls.append(("hotkey", keys)),
-        },
-    )()
+def test_scroll_repeats_one_page_of_wheel_per_page_requested():
+    backend = WheelBackend(width=200, height=100)
 
     ActionExecutor(backend=backend).execute(Action(action="scroll", amount=-30))
 
-    assert calls == [("hotkey", ("pagedown",)), ("hotkey", ("pagedown",))]
+    assert backend.calls == [("scroll", -PAGE_WHEEL_CLICKS, 100, 50)] * 2
+
+
+def test_scroll_up_uses_positive_wheel_clicks():
+    backend = WheelBackend(width=200, height=100)
+
+    ActionExecutor(backend=backend).execute(Action(action="scroll", amount=15))
+
+    assert backend.calls == [("scroll", PAGE_WHEEL_CLICKS, 100, 50)]
+
+
+def test_scroll_targets_planner_point_when_given():
+    backend = WheelBackend(width=200, height=100)
+
+    ActionExecutor(backend=backend).execute(Action(action="scroll", x=30, y=40, amount=-15))
+
+    assert backend.calls == [("scroll", -PAGE_WHEEL_CLICKS, 30, 40)]
+
+
+def test_scroll_with_zero_amount_does_nothing():
+    backend = WheelBackend()
+
+    ActionExecutor(backend=backend).execute(Action(action="scroll", amount=0))
+
+    assert backend.calls == []
+
+
+def test_validate_rejects_off_screen_scroll_point():
+    action = Action(action="scroll", x=500, y=40, amount=-15)
+
+    with pytest.raises(ActionValidationError, match="off screen"):
+        validate_action(action, screen_width=100, screen_height=100, max_type_chars=100)
 
 
 def test_repeated_scroll_actions_are_amplified():
