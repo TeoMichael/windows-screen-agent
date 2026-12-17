@@ -1,4 +1,4 @@
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 import time
 from typing import Any
 
@@ -10,8 +10,10 @@ from windows_screen_agent.actions import (
     validate_action,
 )
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import PlannerStopped
 from windows_screen_agent.logs import append_jsonl, runtime_paths, write_status
 from windows_screen_agent.routing import choose_planning_profile
+from windows_screen_agent.screen import to_screen_point
 
 
 @dataclass(frozen=True)
@@ -50,12 +52,19 @@ class Runner:
             snapshot = self.screen.capture()
             profile = choose_planning_profile(self.config, note=note, history=history)
             write_status(self.paths, f"step {step}: plan ({profile})")
-            planned = self.planner.plan(
-                screen=snapshot,
-                note=note,
-                history=history,
-                profile=profile,
-            )
+            try:
+                planned = self.planner.plan(
+                    screen=snapshot,
+                    note=note,
+                    history=history,
+                    profile=profile,
+                )
+            except PlannerStopped:
+                write_status(self.paths, "stopped")
+                return RunResult(reason="stopped", steps=actions_completed)
+            if self.stop_requested():
+                write_status(self.paths, "stopped")
+                return RunResult(reason="stopped", steps=actions_completed)
 
             try:
                 planned_actions = _coerce_action_plan(planned)
@@ -82,6 +91,8 @@ class Runner:
                 )
                 write_status(self.paths, "validation failed")
                 return RunResult(reason="validation failed", steps=actions_completed)
+
+            actions = tuple(_to_screen_coordinates(action, snapshot) for action in actions)
 
             for action in actions:
                 step = actions_completed + 1
@@ -112,6 +123,14 @@ class Runner:
 
         write_status(self.paths, "max steps reached")
         return RunResult(reason="max steps reached", steps=actions_completed)
+
+
+def _to_screen_coordinates(action: Action, snapshot: Any) -> Action:
+    """Planners answer in screenshot pixels; the screenshot may be smaller than the screen."""
+    if action.x is None or action.y is None:
+        return action
+    x, y = to_screen_point(snapshot, action.x, action.y)
+    return replace(action, x=x, y=y)
 
 
 def _coerce_action_plan(planned: Any) -> tuple[Action, ...]:

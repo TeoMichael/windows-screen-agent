@@ -9,6 +9,8 @@ from typing import Any
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
+from windows_screen_agent.config import DEFAULT_OLLAMA_MODEL
+
 
 @dataclass(frozen=True)
 class Diagnostic:
@@ -74,7 +76,7 @@ def collect_diagnostics(
     codex_bin: str,
     openai_api_key: str | None,
     ollama_base_url: str = "http://localhost:11434",
-    ollama_model: str = "qwen2.5vl:7b",
+    ollama_model: str = DEFAULT_OLLAMA_MODEL,
     opener: Any = urlopen,
 ) -> list[Diagnostic]:
     runtime_dir.mkdir(parents=True, exist_ok=True)

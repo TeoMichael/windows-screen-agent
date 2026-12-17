@@ -8,6 +8,10 @@ from typing import Any
 SUPPORTED_ACTIONS = {"click", "type", "hotkey", "scroll", "wait", "done", "fail"}
 SUPPORTED_BUTTONS = {"left", "right", "middle"}
 MIN_SCROLL_UNITS = 15
+# One Windows wheel notch is 120 units; 8 notches move a browser page by roughly one screen.
+WHEEL_DELTA = 120
+PAGE_WHEEL_CLICKS = 8 * WHEEL_DELTA
+MAX_PAGES_PER_SCROLL = 3
 SUPPORTED_HOTKEYS = {
     "enter",
     "tab",
@@ -95,6 +99,12 @@ def validate_action(
         if action.button not in SUPPORTED_BUTTONS:
             raise ActionValidationError(f"Unsupported button: {action.button}")
 
+    scroll_point_given = action.action == "scroll" and action.x and action.y
+    if scroll_point_given and not (
+        0 <= int(action.x) < screen_width and 0 <= int(action.y) < screen_height
+    ):
+        raise ActionValidationError("Scroll point is off screen")
+
     if action.action == "type" and len(action.text) > max_type_chars:
         raise ActionValidationError("Type text is too long")
 
@@ -119,7 +129,7 @@ class ActionExecutor:
         elif action.action == "type":
             self.backend.write(action.text, interval=0.01)
         elif action.action == "scroll":
-            _execute_page_scroll(self.backend, action.amount)
+            _execute_wheel_scroll(self.backend, action)
         elif action.action == "hotkey":
             self.backend.hotkey(*action.keys)
         elif action.action in {"wait", "done", "fail"}:
@@ -133,18 +143,29 @@ def _normalize_scroll_amount(amount: int) -> int:
     return direction * max(abs(amount), MIN_SCROLL_UNITS)
 
 
-def _execute_page_scroll(backend: Any, amount: int) -> None:
-    if amount == 0:
+def _scroll_point(backend: Any, action: Action) -> tuple[int, int]:
+    # x=0, y=0 is the planner's "not relevant" value; it is also pyautogui's fail-safe corner.
+    if action.x and action.y:
+        return int(action.x), int(action.y)
+    width, height = backend.size()
+    return int(width) // 2, int(height) // 2
+
+
+def _execute_wheel_scroll(backend: Any, action: Action) -> None:
+    """Scroll with the mouse wheel over the page.
+
+    PageDown/PageUp go to the focused element, so a focused <select>, text box or
+    slider would change its value instead of the page scrolling. The wheel goes
+    to whatever is under the pointer.
+    """
+    if action.amount == 0:
         return
-    key = "pagedown" if amount < 0 else "pageup"
-    repeats = max(1, min(3, math.ceil(abs(_normalize_scroll_amount(amount)) / MIN_SCROLL_UNITS)))
-    for _ in range(repeats):
-        if hasattr(backend, "press"):
-            backend.press(key)
-        elif hasattr(backend, "hotkey"):
-            backend.hotkey(key)
-        else:
-            backend.scroll(_normalize_scroll_amount(amount))
+    direction = 1 if action.amount > 0 else -1
+    pages = math.ceil(abs(_normalize_scroll_amount(action.amount)) / MIN_SCROLL_UNITS)
+    pages = max(1, min(MAX_PAGES_PER_SCROLL, pages))
+    x, y = _scroll_point(backend, action)
+    for _ in range(pages):
+        backend.scroll(direction * PAGE_WHEEL_CLICKS, x=x, y=y)
 
 
 def amplify_repeated_scroll(action: Action, history: list[dict]) -> Action:

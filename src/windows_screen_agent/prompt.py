@@ -65,7 +65,8 @@ def build_developer_prompt() -> str:
         "already answered, marked correct, marked wrong, disabled, or showing result "
         "percentages. If all currently visible questions are already answered or the "
         "next unanswered question is partly below the bottom of the screen, return a "
-        "scroll action; the app will perform full-page PageDown/PageUp movement and "
+        "scroll action; the app will scroll about one page with the mouse wheel at the "
+        "screen centre, or at x,y if you give a point inside the area to scroll, and "
         "then capture the updated screen. Use negative amounts to move down and "
         "positive amounts only to move back up. For fill-in-the-blank, short-answer, "
         "or text field questions, click "
@@ -95,13 +96,27 @@ def build_answer_developer_prompt() -> str:
     )
 
 
-def build_user_text(note: str, width: int, height: int, history: list[dict], profile: str = "fast") -> str:
+def build_user_text(
+    note: str,
+    width: int,
+    height: int,
+    history: list[dict],
+    profile: str = "fast",
+    coordinate_scale: int | None = None,
+) -> str:
+    coordinates = (
+        f"Give x and y on a 0-{coordinate_scale} scale relative to the screenshot "
+        f"(0,0 is the top-left corner, {coordinate_scale},{coordinate_scale} the bottom-right). "
+        if coordinate_scale
+        else "Give x and y in screenshot pixels. "
+    )
     return (
         f"Screen size: {width}x{height}. "
         f"User note: {note.strip() if note.strip() else '(none)'}. "
         f"Planner profile: {profile}. "
         f"Recent actions: {history[-5:]}. "
-        "Choose the next action plan. In fast profile, keep reasoning short and batch "
+        + coordinates
+        + "Choose the next action plan. In fast profile, keep reasoning short and batch "
         "obvious quiz answer clicks or answer-plus-next clicks when the coordinates remain stable. "
         "In careful profile, return fewer actions when the page may change after a click."
     )

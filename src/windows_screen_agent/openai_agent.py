@@ -5,6 +5,7 @@ from openai import OpenAI
 from windows_screen_agent.actions import Action, parse_action_plan
 from windows_screen_agent.answer_mode import AnswerResult, parse_answer_result
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import call_interruptibly, stop_file_requested
 from windows_screen_agent.prompt import (
     ACTION_PLAN_JSON_SCHEMA,
     ANSWER_JSON_SCHEMA,
@@ -30,7 +31,7 @@ class OpenAIPlanner:
         history: list[dict],
         profile: str = "careful",
     ) -> tuple[Action, ...]:
-        response = self.client.responses.create(
+        response = self._create(
             model=openai_model_for_profile(self.config, profile),
             input=[
                 {
@@ -74,7 +75,7 @@ class OpenAIPlanner:
         history: list[dict],
         profile: str = "careful",
     ) -> AnswerResult:
-        response = self.client.responses.create(
+        response = self._create(
             model=openai_model_for_profile(self.config, profile),
             input=[
                 {
@@ -108,3 +109,9 @@ class OpenAIPlanner:
             reasoning={"effort": "low"},
         )
         return parse_answer_result(response.output_text)
+
+    def _create(self, **request: Any) -> Any:
+        return call_interruptibly(
+            lambda: self.client.responses.create(**request),
+            should_stop=stop_file_requested(self.config.runtime_dir),
+        )

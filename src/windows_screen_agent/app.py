@@ -8,8 +8,9 @@ import traceback
 from windows_screen_agent.actions import ActionExecutor
 from windows_screen_agent.answer_mode import run_answer_once
 from windows_screen_agent.autostart import install_autostart, start_tray_background, uninstall_autostart
-from windows_screen_agent.config import Config, load_config
+from windows_screen_agent.config import DEFAULT_OLLAMA_MODEL, Config, load_config
 from windows_screen_agent.doctor import collect_diagnostics, format_diagnostics
+from windows_screen_agent.interrupt import PlannerStopped
 from windows_screen_agent.logs import runtime_paths, write_status
 from windows_screen_agent.planners import build_planner
 from windows_screen_agent.runner import Runner
@@ -18,12 +19,13 @@ from windows_screen_agent.settings import RuntimeSettings, load_settings, save_s
 
 
 class PyAutoGuiScreen:
-    def __init__(self, screens_dir: Path, backend):
+    def __init__(self, screens_dir: Path, backend, max_width: int = 1280):
         self.screens_dir = screens_dir
         self.backend = backend
+        self.max_width = max_width
 
     def capture(self):
-        return capture_screen(self.screens_dir, backend=self.backend)
+        return capture_screen(self.screens_dir, backend=self.backend, max_width=self.max_width)
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -110,11 +112,11 @@ def _diagnostic_config() -> Config:
             .rstrip("/"),
             ollama_model_fast=os.environ.get(
                 "OLLAMA_MODEL_FAST",
-                os.environ.get("OLLAMA_MODEL", "qwen2.5vl:7b"),
+                os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL),
             ).strip(),
             ollama_model_careful=os.environ.get(
                 "OLLAMA_MODEL_CAREFUL",
-                os.environ.get("OLLAMA_MODEL", "qwen2.5vl:7b"),
+                os.environ.get("OLLAMA_MODEL", DEFAULT_OLLAMA_MODEL),
             ).strip(),
         )
     settings = load_settings(_settings_file(cfg.runtime_dir))
@@ -297,19 +299,27 @@ def main(argv: list[str] | None = None) -> int:
     if paths.stop_file.exists():
         paths.stop_file.unlink()
 
-    screen = PyAutoGuiScreen(paths.screens_dir, backend=pyautogui)
+    screen = PyAutoGuiScreen(
+        paths.screens_dir,
+        backend=pyautogui,
+        max_width=cfg.screenshot_max_width,
+    )
     planner = build_planner(cfg)
     executor = ActionExecutor(backend=pyautogui)
 
     if args.command == "run-once":
         cfg = replace(cfg, max_steps=1)
     if args.command == "answer-once":
-        result = run_answer_once(
-            config=cfg,
-            screen=screen,
-            planner=planner,
-            note=args.note,
-        )
+        try:
+            result = run_answer_once(
+                config=cfg,
+                screen=screen,
+                planner=planner,
+                note=args.note,
+            )
+        except PlannerStopped:
+            print("answer stopped")
+            return 0
         print(f"answer ready: {result.text}")
         return 0
 

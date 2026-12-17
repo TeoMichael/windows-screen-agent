@@ -1,3 +1,4 @@
+from dataclasses import replace
 import json
 from typing import Any
 from urllib.error import HTTPError, URLError
@@ -6,6 +7,7 @@ from urllib.request import Request, urlopen
 from windows_screen_agent.actions import Action, parse_action_plan
 from windows_screen_agent.answer_mode import AnswerResult, parse_answer_result
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import call_interruptibly, stop_file_requested
 from windows_screen_agent.prompt import (
     ACTION_PLAN_JSON_SCHEMA,
     ANSWER_JSON_SCHEMA,
@@ -14,8 +16,8 @@ from windows_screen_agent.prompt import (
     build_developer_prompt,
     build_user_text,
 )
-from windows_screen_agent.routing import ollama_model_for_profile
-from windows_screen_agent.screen import ScreenSnapshot
+from windows_screen_agent.routing import coordinate_scale_for_model, ollama_model_for_profile
+from windows_screen_agent.screen import ScreenSnapshot, normalized_to_image_point
 
 
 def _screen_image_base64(screen: ScreenSnapshot) -> str:
@@ -47,8 +49,10 @@ class OllamaPlanner:
         history: list[dict],
         profile: str = "careful",
     ) -> tuple[Action, ...]:
+        model = ollama_model_for_profile(self.config, profile)
+        scale = coordinate_scale_for_model(model, self.config.coordinate_mode)
         payload = {
-            "model": ollama_model_for_profile(self.config, profile),
+            "model": model,
             "messages": [
                 {"role": "system", "content": build_developer_prompt()},
                 {
@@ -59,6 +63,7 @@ class OllamaPlanner:
                         screen.height,
                         history,
                         profile=profile,
+                        coordinate_scale=scale,
                     ),
                     "images": [_screen_image_base64(screen)],
                 },
@@ -73,18 +78,15 @@ class OllamaPlanner:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with self.opener(request, timeout=_request_timeout(self.config)) as response:
-                response_payload = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, OSError, TimeoutError) as exc:
-            raise _ollama_request_error(self.config, exc) from exc
-        except json.JSONDecodeError as exc:
-            raise RuntimeError("ollama returned invalid JSON") from exc
+        response_payload = self._post(request)
 
         content = response_payload.get("message", {}).get("content")
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError("ollama response did not contain message.content")
-        return parse_action_plan(content)
+        actions = parse_action_plan(content)
+        if scale:
+            actions = tuple(_normalized_action_to_pixels(action, screen) for action in actions)
+        return actions
 
     def answer(
         self,
@@ -119,18 +121,34 @@ class OllamaPlanner:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        try:
-            with self.opener(request, timeout=_request_timeout(self.config)) as response:
-                response_payload = json.loads(response.read().decode("utf-8"))
-        except (HTTPError, URLError, OSError, TimeoutError) as exc:
-            raise _ollama_request_error(self.config, exc) from exc
-        except json.JSONDecodeError as exc:
-            raise RuntimeError("ollama returned invalid JSON") from exc
+        response_payload = self._post(request)
 
         content = response_payload.get("message", {}).get("content")
         if not isinstance(content, str) or not content.strip():
             raise RuntimeError("ollama response did not contain message.content")
         return parse_answer_result(content)
+
+    def _post(self, request: Request) -> dict:
+        def send() -> dict:
+            with self.opener(request, timeout=_request_timeout(self.config)) as response:
+                return json.loads(response.read().decode("utf-8"))
+
+        try:
+            return call_interruptibly(
+                send,
+                should_stop=stop_file_requested(self.config.runtime_dir),
+            )
+        except (HTTPError, URLError, OSError, TimeoutError) as exc:
+            raise _ollama_request_error(self.config, exc) from exc
+        except json.JSONDecodeError as exc:
+            raise RuntimeError("ollama returned invalid JSON") from exc
+
+
+def _normalized_action_to_pixels(action: Action, screen: ScreenSnapshot) -> Action:
+    if action.x is None or action.y is None:
+        return action
+    x, y = normalized_to_image_point(action.x, action.y, width=screen.width, height=screen.height)
+    return replace(action, x=x, y=y)
 
 
 def _request_timeout(config: Config) -> float:

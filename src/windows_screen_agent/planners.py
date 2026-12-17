@@ -3,6 +3,7 @@ from typing import Any
 from windows_screen_agent.actions import Action
 from windows_screen_agent.codex_agent import CodexPlanner
 from windows_screen_agent.config import Config
+from windows_screen_agent.interrupt import PlannerStopped
 from windows_screen_agent.ollama_agent import OllamaPlanner
 from windows_screen_agent.openai_agent import OpenAIPlanner
 
@@ -30,6 +31,8 @@ class AutoPlanner:
                     history=history,
                     profile=profile,
                 )
+            except PlannerStopped:
+                raise
             except Exception as exc:
                 errors.append(f"{name}: {exc}")
         raise RuntimeError("all planner backends failed: " + "; ".join(errors))
@@ -51,6 +54,8 @@ class AutoPlanner:
                     history=history,
                     profile=profile,
                 )
+            except PlannerStopped:
+                raise
             except Exception as exc:
                 errors.append(f"{name}: {exc}")
         raise RuntimeError("all planner backends failed: " + "; ".join(errors))
