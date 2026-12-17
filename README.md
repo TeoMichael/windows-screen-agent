@@ -51,10 +51,10 @@ $env:OPENAI_API_KEY = "your-api-key"
 Use Ollama offline instead:
 
 ```powershell
-ollama pull qwen2.5vl:7b
+ollama pull qwen3-vl:8b
 ollama serve
 $env:WSA_PLANNER = "ollama"
-$env:OLLAMA_MODEL = "qwen2.5vl:7b"
+$env:OLLAMA_MODEL = "qwen3-vl:8b"
 windows-screen-agent doctor
 ```
 
@@ -142,9 +142,11 @@ Answer-only mode never clicks or types. It writes the full answer to the Windows
 - `OPENAI_MODEL_FAST`: optional OpenAI model for `fast` profile. Defaults to `OPENAI_MODEL`.
 - `OPENAI_MODEL_CAREFUL`: optional OpenAI model for `careful` profile. Defaults to `OPENAI_MODEL`.
 - `OLLAMA_BASE_URL`: local Ollama API URL. Defaults to `http://localhost:11434`.
-- `OLLAMA_MODEL`: optional default Ollama vision model. Defaults to `qwen2.5vl:7b`.
+- `OLLAMA_MODEL`: optional default Ollama vision model. Defaults to `qwen3-vl:8b` (about 6 GB, fits an 8 GB GPU). Use `qwen3-vl:4b` or `qwen3-vl:2b` on smaller GPUs.
 - `OLLAMA_MODEL_FAST`: optional Ollama model for `fast` profile. Defaults to `OLLAMA_MODEL`.
 - `OLLAMA_MODEL_CAREFUL`: optional Ollama model for `careful` profile. Defaults to `OLLAMA_MODEL`.
+- `WSA_SCREENSHOT_MAX_WIDTH`: screenshots wider than this are scaled down before they go to the planner, and the planner's coordinates are scaled back up to the real screen. Smaller images cost fewer tokens and models downscale large ones anyway. Defaults to `1280`; `0` sends the full-size screenshot.
+- `WSA_COORDINATES`: `auto`, `pixel`, or `norm1000`. How the Ollama model gives x,y. `auto` picks the 0-1000 grid for Qwen3-VL and UI-TARS models and screenshot pixels for others such as `qwen2.5vl`. Defaults to `auto`.
 - `WSA_MAX_STEPS`: maximum actions per run. Defaults to `20`.
 - `WSA_MAX_RUNTIME_SECONDS`: maximum runtime per run. Defaults to `900`.
 - `WSA_ACTION_DELAY_SECONDS`: pause between local actions. Defaults to `0.2`.

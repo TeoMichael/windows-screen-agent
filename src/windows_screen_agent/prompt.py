@@ -96,13 +96,27 @@ def build_answer_developer_prompt() -> str:
     )
 
 
-def build_user_text(note: str, width: int, height: int, history: list[dict], profile: str = "fast") -> str:
+def build_user_text(
+    note: str,
+    width: int,
+    height: int,
+    history: list[dict],
+    profile: str = "fast",
+    coordinate_scale: int | None = None,
+) -> str:
+    coordinates = (
+        f"Give x and y on a 0-{coordinate_scale} scale relative to the screenshot "
+        f"(0,0 is the top-left corner, {coordinate_scale},{coordinate_scale} the bottom-right). "
+        if coordinate_scale
+        else "Give x and y in screenshot pixels. "
+    )
     return (
         f"Screen size: {width}x{height}. "
         f"User note: {note.strip() if note.strip() else '(none)'}. "
         f"Planner profile: {profile}. "
         f"Recent actions: {history[-5:]}. "
-        "Choose the next action plan. In fast profile, keep reasoning short and batch "
+        + coordinates
+        + "Choose the next action plan. In fast profile, keep reasoning short and batch "
         "obvious quiz answer clicks or answer-plus-next clicks when the coordinates remain stable. "
         "In careful profile, return fewer actions when the page may change after a click."
     )
